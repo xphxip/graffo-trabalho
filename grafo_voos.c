@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Essa funcao serve para criar e inicializar a estrutura do grafo de voos
 GrafoVoos* criar_grafo() {
     GrafoVoos* g = (GrafoVoos*)malloc(sizeof(GrafoVoos));
     g->vertices = (VetorAeroportos*)malloc(sizeof(VetorAeroportos));
@@ -10,14 +11,17 @@ GrafoVoos* criar_grafo() {
     g->vertices->tamanho = 0;
     g->vertices->array = (Aeroporto*)malloc(g->vertices->capacidade * sizeof(Aeroporto));
     
+    // As arestas do grafo sao representadas por uma matriz esparsa de adjacencia
     g->arestas = criar_matriz(g->vertices->capacidade, g->vertices->capacidade);
     return g;
 }
 
+// Essa funcao serve apenas para liberar a memoria alocada de um voo
 void liberar_voo(void* info) {
     free(info);
 }
 
+// Essa funcao serve para limpar toda a memoria do grafo, incluindo aeroportos e a matriz de voos
 void liberar_grafo(GrafoVoos* g) {
     liberar_matriz(g->arestas, liberar_voo);
     free(g->vertices->array);
@@ -25,42 +29,49 @@ void liberar_grafo(GrafoVoos* g) {
     free(g);
 }
 
+// Essa funcao serve para buscar um aeroporto pelo codigo e retornar o seu indice no vetor.
+// Retorna -1 se nao for encontrado.
 int buscar_indice_aeroporto(GrafoVoos* g, const char* codigo) {
     for (int i = 0; i < g->vertices->tamanho; i++) {
         if (strcmp(g->vertices->array[i].codigo, codigo) == 0) {
-            return i;
+            return i; // Encontrou o aeroporto, retorna a posicao dele no vetor
         }
     }
-    return -1;
+    return -1; // Nao encontrou
 }
 
+// Essa funcao serve para cadastrar um novo aeroporto no grafo
 int cadastrar_aeroporto(GrafoVoos* g, const char* codigo, const char* cidade) {
+    // Se o aeroporto ja estiver cadastrado, aborta retornando zero
     if (buscar_indice_aeroporto(g, codigo) != -1) {
         return 0; // Aeroporto ja existe
     }
     
+    // Se o vetor de aeroportos estiver cheio, dobramos o tamanho dele e redimensionamos a matriz
     if (g->vertices->tamanho == g->vertices->capacidade) {
         g->vertices->capacidade *= 2;
         g->vertices->array = (Aeroporto*)realloc(g->vertices->array, g->vertices->capacidade * sizeof(Aeroporto));
         redimensionar_matriz(g->arestas, g->vertices->capacidade, g->vertices->capacidade);
     }
     
+    // Copia o codigo e o nome da cidade para a nova posicao do vetor
     strncpy(g->vertices->array[g->vertices->tamanho].codigo, codigo, 4);
     g->vertices->array[g->vertices->tamanho].codigo[4] = '\0';
     strncpy(g->vertices->array[g->vertices->tamanho].cidade, cidade, 50);
     g->vertices->array[g->vertices->tamanho].cidade[50] = '\0';
     g->vertices->tamanho++;
     
-    return 1;
+    return 1; // Sucesso
 }
 
+// Essa funcao serve para cadastrar um voo ligando um aeroporto de origem a um de destino
 int cadastrar_voo(GrafoVoos* g, int numero, const char* cod_origem, const char* cod_destino) {
     int orig = buscar_indice_aeroporto(g, cod_origem);
     int dest = buscar_indice_aeroporto(g, cod_destino);
     
     if (orig == -1 || dest == -1) return 0; // Aeroporto nao encontrado
     
-    // Verifica se numero do voo ja existe
+    // Verifica se ja existe algum outro voo cadastrado com o mesmo numero na malha aerea
     for (int i = 0; i < g->arestas->num_linhas; i++) {
         Celula* c = g->arestas->linhas[i];
         while (c != NULL) {
@@ -70,22 +81,27 @@ int cadastrar_voo(GrafoVoos* g, int numero, const char* cod_origem, const char* 
         }
     }
     
+    // Aloca a estrutura do voo e define o numero dele
     Voo* v = (Voo*)malloc(sizeof(Voo));
     v->numero = numero;
     
+    // Insere o voo na matriz esparsa na coordenada (origem, destino)
     if (!inserir_matriz(g->arestas, orig, dest, v)) {
         free(v);
-        return 0; // Falha ao inserir (rota ja possui voo nesta matriz simples)
+        return 0; // Falha ao inserir na matriz
     }
-    return 1;
+    return 1; // Sucesso
 }
 
+// Essa funcao serve para remover um voo do sistema a partir do numero dele
 int remover_voo(GrafoVoos* g, int numero) {
+    // Varre toda a matriz esparsa a procura do voo com o numero especificado
     for (int i = 0; i < g->arestas->num_linhas; i++) {
         Celula* c = g->arestas->linhas[i];
         while (c != NULL) {
             Voo* v = (Voo*)c->info;
             if (v->numero == numero) {
+                // Se encontrar, remove da matriz e libera a memoria associada a ele
                 return remover_matriz(g->arestas, c->linha, c->coluna, liberar_voo);
             }
             c = c->direita;
@@ -94,6 +110,7 @@ int remover_voo(GrafoVoos* g, int numero) {
     return 0; // Voo nao encontrado
 }
 
+// Essa funcao imprime todos os voos de saida de um determinado aeroporto de origem
 void listar_voos_aeroporto(GrafoVoos* g, const char* codigo) {
     int orig = buscar_indice_aeroporto(g, codigo);
     if (orig == -1) {
@@ -102,6 +119,8 @@ void listar_voos_aeroporto(GrafoVoos* g, const char* codigo) {
     }
     
     printf("Voos saindo de %s (%s):\n", g->vertices->array[orig].cidade, g->vertices->array[orig].codigo);
+    
+    // A linha correspondente ao aeroporto de origem na matriz contem todas as suas conexoes de saida
     Celula* c = g->arestas->linhas[orig];
     int count = 0;
     while (c != NULL) {
@@ -116,11 +135,13 @@ void listar_voos_aeroporto(GrafoVoos* g, const char* codigo) {
     }
 }
 
+// DFS recursiva que percorre o grafo procurando caminhos entre dois pontos
 void dfs_trajetos(GrafoVoos* g, int atual, int destino, int* visitados, int* caminho, int tam_caminho, int* encontrou) {
-    visitados[atual] = 1;
-    caminho[tam_caminho] = atual;
+    visitados[atual] = 1;          // Marca o aeroporto atual como visitado para evitar loops infinitos
+    caminho[tam_caminho] = atual;  // Salva o aeroporto atual na lista do caminho percorrido ate agora
     tam_caminho++;
     
+    // Se chegamos no aeroporto de destino, mostramos o trajeto completo
     if (atual == destino) {
         *encontrou = 1;
         printf("  Trajeto: ");
@@ -130,6 +151,7 @@ void dfs_trajetos(GrafoVoos* g, int atual, int destino, int* visitados, int* cam
         }
         printf("\n");
     } else {
+        // Se ainda nao chegamos, continua a busca recursiva para cada aeroporto conectado (vizinho)
         Celula* c = g->arestas->linhas[atual];
         while (c != NULL) {
             if (!visitados[c->coluna]) {
@@ -139,9 +161,10 @@ void dfs_trajetos(GrafoVoos* g, int atual, int destino, int* visitados, int* cam
         }
     }
     
-    visitados[atual] = 0; // Backtracking para encontrar todos os caminhos
+    visitados[atual] = 0; // Desmarca o aeroporto (backtracking) para permitir encontrar outros trajetos alternativos
 }
 
+// Essa funcao serve para listar todas as rotas/caminhos possiveis de voos entre dois aeroportos
 void listar_trajetos(GrafoVoos* g, const char* cod_origem, const char* cod_destino) {
     int orig = buscar_indice_aeroporto(g, cod_origem);
     int dest = buscar_indice_aeroporto(g, cod_destino);
@@ -151,6 +174,7 @@ void listar_trajetos(GrafoVoos* g, const char* cod_origem, const char* cod_desti
         return;
     }
     
+    // Aloca vetores auxiliares temporarios para rastrear quais aeroportos ja foram visitados e o caminho percorrido
     int* visitados = (int*)calloc(g->vertices->tamanho, sizeof(int));
     int* caminho = (int*)malloc(g->vertices->tamanho * sizeof(int));
     int encontrou = 0;
@@ -162,6 +186,7 @@ void listar_trajetos(GrafoVoos* g, const char* cod_origem, const char* cod_desti
         printf("  Nenhum trajeto encontrado.\n");
     }
     
+    // Libera a memoria dos vetores auxiliares
     free(visitados);
     free(caminho);
 }
